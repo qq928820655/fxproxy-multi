@@ -1368,6 +1368,9 @@ def panel_auth_middleware(panel):
     return _auth
 
 
+_NODES_CACHE: dict = {"at": 0.0, "nodes": None}
+
+
 class Panel:
     def __init__(self, config_path=None, web_host="127.0.0.1", web_port=8765):
         self.config_path = config_path
@@ -2144,10 +2147,17 @@ class Panel:
             out.sort(key=lambda n: (order.get(n["continent"], 99), n["name"], n["host"]))
             return out
 
-        try:
-            nodes = await asyncio.to_thread(_collect)
-        except Exception as e:
-            return web.json_response({"nodes": [], "error": str(e)})
+        now = time.time()
+        cache = _NODES_CACHE
+        if not want_probe and cache["nodes"] is not None and now - cache["at"] < 60:
+            # 60s 缓存：网关（3s 超时）与面板共用，避免每次重拉 serverlist
+            nodes = [dict(n) for n in cache["nodes"]]
+        else:
+            try:
+                nodes = await asyncio.to_thread(_collect)
+            except Exception as e:
+                return web.json_response({"nodes": [], "error": str(e)})
+            cache.update(at=now, nodes=[dict(n) for n in nodes])
 
         if want_probe and nodes:
             def _probe(node):
