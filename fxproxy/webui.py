@@ -785,11 +785,17 @@ async function loadState(){
   const ae = document.activeElement;
   if (ae !== $("httpPort")) $("httpPort").value = s.http_port;
   if (ae !== $("socksPort")) $("socksPort").value = s.socks_port;
-  $("subUrl").textContent = location.origin + "/clash.yaml";
-  $("provUrl").textContent = location.origin + "/clash.yaml?provider=1";
+  // 订阅域名优先用 config.json 的 sub_url：面板走 Access 时客户端拿不到
+  // /clash.yaml，必须把链接指到公开域名。
+  const SUB_BASE = (s.sub_url || location.origin).replace(/\/$/, "");
+  $("subUrl").textContent = SUB_BASE + "/clash.yaml";
+  $("provUrl").textContent = SUB_BASE + "/clash.yaml?provider=1";
   const _localHosts = ["127.0.0.1","localhost","::1","0.0.0.0"];
   const _sw = $("subWarn");
-  if(_localHosts.includes(location.hostname)){
+  if(s.sub_url){
+    // 订阅域名已经在 config.json 里指定，面板从哪打开都不影响链接，警告没意义
+    _sw.style.display = "none";
+  } else if(_localHosts.includes(location.hostname)){
     _sw.style.display = "";
     _sw.textContent = "当前通过本机地址访问：订阅里的 server 会是 127.0.0.1，跨机不可用。请改用预览域名/公网地址打开面板后再复制订阅（才会生成国家节点）。";
   } else if(location.protocol === "http:"){
@@ -1723,6 +1729,9 @@ class Panel:
             "force_ipv4_egress": bool(self.cfg.get("force_ipv4_egress", False)),
             "runtime_user_agent": self.cfg.get("runtime_user_agent", ""),
             "web_port": self.web_port,
+            # 面板自己的域名可能被 Cloudflare Access 挡着，客户端拉订阅时
+            # 过不了邮箱验证；sub_url 用来把「复制订阅」指到公开的订阅域名。
+            "sub_url": (self.cfg.get("sub_url") or "").strip().rstrip("/"),
             "version": _updater().VERSION,
             "platform": _updater().platform_tag(),
             # 升级脚本存活期间也算更新中：spawn 返回后 _updating 就复位了，
